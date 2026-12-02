@@ -12,18 +12,98 @@
                 <h1 class="page__title">Workloads</h1>
             </div>
             <p class="page__aside" th:if="${hasPlan}">
-                <span th:text="${mode.label()}">Endsem</span> ·
-                <span class="mono" th:text="${dutyCount}">6</span> duties in all
+                <span th:text="${mode.label()}">Endsem</span>
+                <th:block th:if="${administrator}"> ·
+                    <span class="mono" th:text="${dutyCount}">6</span> duties in all</th:block>
             </p>
         </div>
 
+        <p class="notice notice--error" th:if="${error}" th:text="${error}">Something went wrong</p>
+        <p class="notice notice--success" th:if="${notice}" th:text="${notice}">Done</p>
+
         <section class="card empty" th:unless="${hasPlan}">
             <h2 class="empty__title">No plan yet</h2>
-            <p class="empty__note">Load the data and compute a plan, and the duties will appear here.</p>
-            <a class="button" th:href="@{/}">Go to Data and Run</a>
+            <p class="empty__note">Once the examination office computes a plan, the duties appear here.</p>
         </section>
 
-        <section class="panel" th:if="${hasPlan}">
+        <!-- The signed-in teacher's own credits. -->
+        <section class="panel panel--teal" th:if="${summary}">
+            <div class="panel__head">
+                <h2 class="panel__title">My credits</h2>
+                <span class="label">
+                    <span th:text="${summary.perLeaveCreditLabel()}">5</span> verified credits = 1 leave credit
+                </span>
+            </div>
+            <div class="panel__body">
+                <div class="points__summary">
+                    <div><span class="label">Verified credits</span>
+                        <span class="figure__value" th:text="${summary.balanceLabel()}">+1.5</span></div>
+                    <div><span class="label">Awaiting verification</span>
+                        <span class="figure__value" th:text="${summary.pendingLabel()}">0</span></div>
+                    <div><span class="label">Leave credits available</span>
+                        <span class="figure__value" th:text="${summary.leaveCredits()}">0</span></div>
+                </div>
+                <form method="post" th:action="@{/credits/redeem}" th:if="${summary.leaveCredits() > 0}"
+                      data-confirm="Request one leave credit? The credits are held until the examination office decides. It does not grant leave by itself.">
+                    <button class="button button--small" type="submit">Request a leave credit</button>
+                </form>
+                <p class="muted">
+                    Regular duties earn nothing extra. Covering for a colleague on confirmed leave earns
+                    1.5 once the office verifies the duty was done. A leave credit is a record for the
+                    office; actual leave still needs its approval.
+                </p>
+                <div class="table-wrap" th:unless="${#lists.isEmpty(ownHistory)}">
+                    <table class="table">
+                        <thead>
+                        <tr><th>When</th><th>Entry</th><th class="is-numeric">Credits</th><th>Status</th></tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="entry : ${ownHistory}">
+                            <td class="mono" th:text="${#temporals.format(entry.recordedAt(), 'yyyy-MM-dd HH:mm')}">2026-12-01 10:00</td>
+                            <td><span th:text="${entry.kindLabel()}">Emergency cover</span>
+                                <p class="leave-reason" th:text="${entry.reason()}">Covered CS301</p></td>
+                            <td class="is-numeric mono" th:text="${entry.signed()}">+1.5</td>
+                            <td><span class="badge" th:classappend="${entry.isPending()} ? 'badge--wait' : 'badge--pass'"
+                                      th:text="${entry.isPending()} ? 'Awaiting verification' : 'Verified'">Verified</span></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="muted" th:each="request : ${ownRedemptions}">
+                    Leave-credit request #<span th:text="${request.id()}">1</span>
+                    (<span th:text="${request.creditsLabel()}">5</span> credits):
+                    <strong th:text="${request.status()}">PENDING</strong>
+                </p>
+            </div>
+        </section>
+
+        <!-- The signed-in teacher's own duties. -->
+        <section class="panel panel--blue" th:if="${hasPlan and ownDuties != null}">
+            <div class="panel__head">
+                <h2 class="panel__title">My duties</h2>
+                <span class="label"><span class="mono" th:text="${#lists.size(ownDuties)}">2</span> assigned</span>
+            </div>
+            <div class="panel__body" th:if="${#lists.isEmpty(ownDuties)}">
+                <p class="muted">You have no invigilation duty in this plan.</p>
+            </div>
+            <div class="table-wrap" th:unless="${#lists.isEmpty(ownDuties)}">
+                <table class="table">
+                    <thead>
+                    <tr><th>Paper</th><th>Date and time</th><th>Room</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="duty : ${ownDuties}">
+                        <td class="is-primary"><span class="code" th:text="${duty.slot().getPaperCode()}">CS301</span>
+                            <span th:text="${duty.slot().getPaperName()}">Data Structures</span></td>
+                        <td class="mono" th:text="${duty.slot().getDate()} + ' ' + ${duty.slot().getStartTime()} + '–' + ${duty.slot().getEndTime()}">2026-12-07 09:00–12:00</td>
+                        <td class="mono" th:text="${duty.roomId()}">LT-1</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel panel--violet" th:if="${hasPlan and administrator}">
             <div class="panel__head">
                 <h2 class="panel__title">Duties per invigilator</h2>
                 <span class="label">Busiest first</span>

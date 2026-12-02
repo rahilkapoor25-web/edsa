@@ -3,13 +3,10 @@ package edsa.auth;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
-/** How long a provisioned account's activation link stays usable. */
+/** How sign-in failures are throttled, and how long a password link lasts. */
 @Configuration
 @ConfigurationProperties(prefix = "edsa.accounts")
 public class AccountProperties {
-
-    /** A week by default: long enough for somebody on leave, short enough to expire. */
-    private int activationValidHours = 168;
 
     /**
      * Failed sign-ins tolerated from one address, or one caller, before a short pause.
@@ -25,12 +22,15 @@ public class AccountProperties {
     /** Failures older than this are forgotten, so an honest user is never carrying a tally. */
     private int loginWindowSeconds = 300;
 
-    public int getActivationValidHours() {
-        return activationValidHours;
+    /** How long a password link the office hands out stays usable. */
+    private int linkValidHours = 72;
+
+    public int getLinkValidHours() {
+        return linkValidHours;
     }
 
-    public void setActivationValidHours(int activationValidHours) {
-        this.activationValidHours = activationValidHours;
+    public void setLinkValidHours(int linkValidHours) {
+        this.linkValidHours = linkValidHours;
     }
 
     public int getLoginMaxAttempts() {

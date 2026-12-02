@@ -25,6 +25,13 @@ ALTER TABLE app_user ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMP;
 -- One account per faculty record. Several accounts may have no faculty record at all.
 ALTER TABLE app_user ADD CONSTRAINT IF NOT EXISTS uq_app_user_faculty_id UNIQUE (faculty_id);
 
+-- Self-registration. A professor's own registration is PENDING and cannot sign in until an
+-- administrator approves it (APPROVED) or turns it down (REJECTED). What the form claimed is kept
+-- apart from faculty_id, which is only set, on approval, to the imported record it matched.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'APPROVED';
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS claimed_faculty_id VARCHAR(40);
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS claimed_department VARCHAR(60);
+
 -- Imported reference data. An import replaces these wholesale inside one transaction.
 CREATE TABLE IF NOT EXISTS student (
     id         VARCHAR(40) PRIMARY KEY,
@@ -109,3 +116,51 @@ CREATE TABLE IF NOT EXISTS duty_point (
 );
 
 CREATE INDEX IF NOT EXISTS idx_duty_point_faculty ON duty_point (faculty_id);
+
+-- Workload credits extend the points ledger: fractional amounts (1.5 for an emergency cover),
+-- what kind of entry each row is (MISSED, EMERGENCY, VOLUNTARY, REDEEMED; null for rows written
+-- before credits), whether an administrator has verified the duty was done (only VERIFIED rows
+-- count), and the duty the row is for. One row per person per duty key, so the same duty can
+-- never be credited twice.
+ALTER TABLE duty_point ALTER COLUMN points SET DATA TYPE DECIMAL(6, 1);
+ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS kind VARCHAR(20);
+ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'VERIFIED';
+ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS duty_key VARCHAR(200);
+ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS verified_by VARCHAR(254);
+ALTER TABLE duty_point ADD CONSTRAINT IF NOT EXISTS uq_duty_point_duty UNIQUE (faculty_id, duty_key);
+-- When the duty is over: a reward cannot be verified before the duty has been done.
+ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS duty_ends TIMESTAMP;
+
+-- A request to turn verified credits into one leave credit. Approval records the redemption in
+-- the ledger; it grants no institutional leave, which stays with the administrator and policy.
+CREATE TABLE IF NOT EXISTS credit_redemption (
+    id           IDENTITY PRIMARY KEY,
+    faculty_id   VARCHAR(40)   NOT NULL,
+    faculty_name VARCHAR(120)  NOT NULL,
+    credits      DECIMAL(6, 1) NOT NULL,
+    status       VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+    requested_at TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_by   VARCHAR(254),
+    decided_at   TIMESTAMP
+);
+
+-- Exam dates and start times the examination office set on the Exam timings page, one timetable
+-- per mode. An APPROVED row is in force (the latest one per exam and mode wins); PROPOSED and
+-- REJECTED rows date from when faculty could suggest times and are ignored. subject_code guards
+-- against a later workbook that reuses an exam id for a different paper.
+CREATE TABLE IF NOT EXISTS exam_timing (
+    id           IDENTITY PRIMARY KEY,
+    exam_id      VARCHAR(40)  NOT NULL,
+    subject_code VARCHAR(40)  NOT NULL,
+    mode         VARCHAR(10)  NOT NULL,
+    exam_date    DATE         NOT NULL,
+    start_time   TIME         NOT NULL,
+    status       VARCHAR(20)  NOT NULL,
+    requested_by VARCHAR(254) NOT NULL,
+    requested_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_by   VARCHAR(254),
+    decided_at   TIMESTAMP,
+    note         VARCHAR(600)
+);
+
+CREATE INDEX IF NOT EXISTS idx_exam_timing_exam ON exam_timing (exam_id, mode, status);
