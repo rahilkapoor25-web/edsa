@@ -138,6 +138,20 @@ public class UserRepository {
         return jdbc.update("UPDATE app_user SET faculty_id = ? WHERE id = ? AND faculty_id IS NULL", facultyId, id) == 1;
     }
 
+    /**
+     * Detaches an account from its faculty record.
+     *
+     * <p>Needed because linking is not always reversible by linking again: a record attached to
+     * the wrong person has to be freed before the right one can take it, and the unique key
+     * means no second account can hold it until then.
+     *
+     * @return false when it held no record anyway
+     */
+    public boolean unlinkFaculty(long id) {
+        return jdbc.update("UPDATE app_user SET faculty_id = NULL WHERE id = ? AND faculty_id IS NOT NULL",
+                id) == 1;
+    }
+
     /** @return false when it was no longer pending */
     public boolean reject(long id) {
         return jdbc.update("UPDATE app_user SET status = 'REJECTED', active = FALSE "
