@@ -82,6 +82,7 @@
                             <form class="decide" method="post"
                                   th:action="@{/users/registrations/{id}/approve(id=${request.account().id()})}"
                                   >
+                                <input type="hidden" name="search" th:value="${search}">
                                 <select class="input select input--small" name="role" aria-label="Role">
                                     <option value="PROFESSOR" th:selected="${request.suggestedRole() == 'PROFESSOR'}">Junior faculty</option>
                                     <option value="SENIOR" th:selected="${request.suggestedRole() == 'SENIOR'}">Senior faculty</option>
@@ -90,6 +91,7 @@
                             </form>
                             <form method="post" th:action="@{/users/registrations/{id}/reject(id=${request.account().id()})}"
                                   data-confirm="Reject this registration? They will not be able to sign in.">
+                                <input type="hidden" name="search" th:value="${search}">
                                 <button class="button button--quiet button--small" type="submit">Reject</button>
                             </form>
                         </td>
@@ -103,9 +105,34 @@
             <section class="panel panel--blue">
                 <div class="panel__head">
                     <h2 class="panel__title">Who can sign in</h2>
-                    <span class="label">Professors and administrators</span>
+                    <span class="label" th:if="${!searched}">Professors and administrators</span>
+                    <span class="label" th:if="${searched}"
+                          th:text="${#lists.size(accounts)} + ' of ' + ${accountTotal}">2 of 40</span>
                 </div>
-                <div class="table-wrap">
+
+                <div class="panel__body">
+                    <form class="filter" method="get" th:action="@{/users}">
+                        <div class="filter__field filter__field--grow">
+                            <label class="label" for="search">Find a professor</label>
+                            <input class="input" type="search" id="search" name="search"
+                                   placeholder="Search by name, address or faculty id..."
+                                   th:value="${search}" aria-describedby="search-help">
+                            <p class="field__help" id="search-help">Part of a name is enough.</p>
+                        </div>
+                        <div class="filter__actions">
+                            <button class="button" type="submit">Filter</button>
+                            <a class="button button--quiet" th:href="@{/users}" th:if="${searched}">Clear</a>
+                        </div>
+                    </form>
+                </div>
+
+                <p class="panel__note" th:if="${searched and #lists.isEmpty(accounts)}">
+                    No account matches <strong th:text="${search}">that</strong>. They may not have
+                    registered yet — add them with the form beside this one, or look for them under
+                    Registration requests above.
+                </p>
+
+                <div class="table-wrap" th:unless="${searched and #lists.isEmpty(accounts)}">
                     <table class="table">
                         <thead>
                         <tr>
@@ -124,6 +151,10 @@
                             <td>
                                 <span th:text="${account.roleLabel()}">Junior faculty</span>
                                 <span class="code" th:if="${account.isLinkedToFaculty()}" th:text="${account.facultyId()}">F01</span>
+                                <!-- No faculty record means no duties, no workload and no points,
+                                     which is invisible unless the page says so. -->
+                                <span class="badge badge--wait" th:unless="${account.isLinkedToFaculty()}"
+                                      title="No duties until this account holds a faculty record">No record</span>
                             </td>
                             <td th:with="expires=${linkExpiries.get(account.id())}">
                                 <span class="badge"
@@ -138,12 +169,34 @@
                                     <form method="post" th:action="@{/users/active}">
                                         <input type="hidden" name="email" th:value="${account.email()}">
                                         <input type="hidden" name="active" th:value="${!account.active()}">
+                                        <input type="hidden" name="search" th:value="${search}">
                                         <button class="button button--quiet button--small" type="submit"
                                                 th:text="${account.active()} ? 'Disable' : 'Enable'">Disable</button>
                                     </form>
                                     <form method="post" th:action="@{/users/{id}/password-link(id=${account.id()})}"
                                           data-confirm="Their current password stops working until they open the new link. Continue?">
+                                        <input type="hidden" name="search" th:value="${search}">
                                         <button class="button button--quiet button--small" type="submit">New password link</button>
+                                    </form>
+
+                                    <!-- Only offered where the automatic email match has not already
+                                         done it, and only over records nobody else holds. -->
+                                    <form class="decide" method="post"
+                                          th:action="@{/users/{id}/link(id=${account.id()})}"
+                                          th:if="${!account.isLinkedToFaculty() and !#lists.isEmpty(linkable)}">
+                                        <input type="hidden" name="search" th:value="${search}">
+                                        <select class="input select input--small" name="facultyId"
+                                                aria-label="Faculty record">
+                                            <option th:each="record : ${linkable}" th:value="${record.id()}"
+                                                    th:text="${record.id()} + ' — ' + ${record.name()}">F01 — Name</option>
+                                        </select>
+                                        <button class="button button--small" type="submit">Link</button>
+                                    </form>
+                                    <form method="post" th:action="@{/users/{id}/unlink(id=${account.id()})}"
+                                          th:if="${account.isLinkedToFaculty()}"
+                                          data-confirm="Unlink this account from its faculty record? They keep their sign-in but lose the duties attached to that record until it is linked again.">
+                                        <input type="hidden" name="search" th:value="${search}">
+                                        <button class="button button--quiet button--small" type="submit">Unlink record</button>
                                     </form>
                                 </details>
                             </td>
@@ -165,6 +218,7 @@
                         choose their own password.
                     </p>
                     <form method="post" th:action="@{/users}">
+                        <input type="hidden" name="search" th:value="${search}">
                         <div class="field">
                             <label class="label" for="displayName">Name</label>
                             <input class="input" type="text" id="displayName" name="displayName" required>
@@ -187,6 +241,80 @@
                 </div>
             </section>
         </div>
+
+        <!-- Who the workbook lists and nobody has an account for. Without this the office has to
+             read the Faculty worksheet against the list above, line by line, to find out who has
+             still not registered. -->
+        <section class="panel panel--amber">
+            <div class="panel__head">
+                <h2 class="panel__title">Not registered yet</h2>
+                <span class="label" th:if="${!searched}"
+                      th:text="${unclaimedTotal} + ' imported faculty without an account'">
+                    12 imported faculty without an account
+                </span>
+                <span class="label" th:if="${searched}"
+                      th:text="${#lists.size(unclaimed)} + ' of ' + ${unclaimedTotal}">1 of 12</span>
+            </div>
+            <div class="panel__body">
+                <p class="muted" th:if="${unclaimedTotal == 0}">
+                    Every imported faculty record has an account. Import a workbook on Data and Run
+                    and anybody new appears here until they register.
+                </p>
+                <p class="muted" th:if="${unclaimedTotal > 0}">
+                    These are rows of the Faculty worksheet that no account holds. They get no duties
+                    until somebody is linked to them. A professor registering with the address on
+                    their row is linked automatically; create the account here for anybody whose
+                    address differs or is missing.
+                </p>
+                <p class="panel__note" th:if="${searched and #lists.isEmpty(unclaimed) and unclaimedTotal > 0}">
+                    No unregistered record matches <strong th:text="${search}">that</strong>.
+                </p>
+            </div>
+            <div class="table-wrap" th:if="${not #lists.isEmpty(unclaimed)}">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th>Faculty record</th>
+                        <th>Department</th>
+                        <th>Address on the workbook</th>
+                        <th></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="record : ${unclaimed}">
+                        <td class="is-primary">
+                            <span th:text="${record.name()}">Dr Anika Kulkarni</span>
+                            <span class="code" th:text="${record.id()}">F15</span>
+                        </td>
+                        <td th:text="${record.department()}">CSE</td>
+                        <td>
+                            <span class="mono" th:if="${record.hasEmail()}" th:text="${record.email()}">a@thapar.edu</span>
+                            <span class="badge badge--wait" th:unless="${record.hasEmail()}">No address</span>
+                        </td>
+                        <td>
+                            <!-- Name, address and id all come from the workbook row, so an account
+                                 made here cannot be mistyped into a mismatch. -->
+                            <form method="post" th:action="@{/users}" th:if="${record.hasEmail()}"
+                                  th:data-confirm="'Create an account for ' + ${record.name()} + ' and link it to ' + ${record.id()} + '?'">
+                                <input type="hidden" name="search" th:value="${search}">
+                                <input type="hidden" name="displayName" th:value="${record.name()}">
+                                <input type="hidden" name="email" th:value="${record.email()}">
+                                <input type="hidden" name="facultyId" th:value="${record.id()}">
+                                <input type="hidden" name="role" th:value="${record.suggestedRole()}">
+                                <button class="button button--quiet button--small" type="submit">
+                                    Create account
+                                </button>
+                            </form>
+                            <span class="muted" th:unless="${record.hasEmail()}">
+                                Add an address to the workbook, or create the account beside the list
+                                above and link it from Manage.
+                            </span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
 
     </div>
 </main>

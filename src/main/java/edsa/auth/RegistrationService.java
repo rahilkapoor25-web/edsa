@@ -178,6 +178,95 @@ public class RegistrationService {
         return linked;
     }
 
+    /**
+     * Attaches an approved account to an imported faculty record, chosen by an administrator.
+     *
+     * <p>The way out of the one case the automatic match cannot handle: the workbook's Email
+     * column is blank, or the address on it is not the one the professor registered with. Such
+     * an account is approved and can sign in, but holds no faculty id, so it gets no duties, no
+     * workload and no points — and nothing else in the application can ever repair that, because
+     * every automatic link goes through the email.
+     *
+     * <p>A person decides it, and that is the point rather than a shortcut. Trusting the faculty
+     * id somebody typed when registering would let anyone claim a colleague's record and inherit
+     * their duties; an administrator comparing the registration against the imported row is the
+     * check that replaces the email match, not a way around it.
+     *
+     * @throws IllegalArgumentException when the account or the record is unknown, the account is
+     *                                  not approved, it already holds a record, or another
+     *                                  account holds the one asked for
+     */
+    @Transactional
+    public AppUser linkToRecord(long accountId, String facultyId) {
+        AppUser account = users.findById(accountId)
+                .orElseThrow(() -> new IllegalArgumentException("There is no account numbered " + accountId));
+        if (!account.isApproved()) {
+            throw new IllegalArgumentException("Approve the registration first");
+        }
+        if (account.isLinkedToFaculty()) {
+            throw new IllegalArgumentException(account.displayName() + " is already linked to "
+                    + account.facultyId() + ". Unlink that first.");
+        }
+        String wanted = facultyId == null ? "" : facultyId.trim().toUpperCase();
+        FacultyContact record = records.facultyContacts().stream()
+                .filter(contact -> contact.id().equalsIgnoreCase(wanted))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No imported faculty record has id " + wanted));
+        users.findByFacultyId(record.id()).ifPresent(holder -> {
+            throw new IllegalArgumentException("Faculty record " + record.id() + " already belongs to "
+                    + holder.displayName());
+        });
+        try {
+            if (!users.linkFaculty(accountId, record.id())) {
+                throw new IllegalArgumentException("That account already holds a faculty record");
+            }
+        } catch (DuplicateKeyException race) {
+            throw new IllegalArgumentException("Faculty record " + record.id() + " already has an account");
+        }
+        return users.findById(accountId).orElseThrow();
+    }
+
+    /** Frees a record attached to the wrong person, so the right one can take it. */
+    @Transactional
+    public AppUser unlinkFromRecord(long accountId) {
+        AppUser account = users.findById(accountId)
+                .orElseThrow(() -> new IllegalArgumentException("There is no account numbered " + accountId));
+        if (!users.unlinkFaculty(accountId)) {
+            throw new IllegalArgumentException(account.displayName() + " is not linked to a faculty record");
+        }
+        return account;
+    }
+
+    /**
+     * Imported faculty records that no account holds, newest import first in id order.
+     *
+     * <p>The answer to "who has not registered yet?", which the office otherwise has to work out
+     * by reading two lists side by side. A record appears here whether nobody has registered for
+     * it or whether somebody has registered and could not be matched to it.
+     */
+    public List<FacultyContact> unclaimedRecords() {
+        return records.facultyContacts().stream()
+                .filter(contact -> users.findByFacultyId(contact.id()).isEmpty())
+                .toList();
+    }
+
+    /** Those of them matching a search by id, name, address or department. */
+    public List<FacultyContact> unclaimedRecordsMatching(String search) {
+        String needle = search == null ? "" : search.trim().toLowerCase();
+        if (needle.isEmpty()) {
+            return unclaimedRecords();
+        }
+        return unclaimedRecords().stream().filter(contact -> has(contact.id(), needle)
+                || has(contact.name(), needle)
+                || has(contact.email(), needle)
+                || has(contact.department(), needle)).toList();
+    }
+
+    private static boolean has(String field, String lowercaseNeedle) {
+        return field != null && field.toLowerCase().contains(lowercaseNeedle);
+    }
+
     /** @throws IllegalArgumentException when it is unknown or no longer pending */
     @Transactional
     public AppUser reject(long id) {

@@ -147,6 +147,32 @@ public class AccountService {
     }
 
     /**
+     * The approved accounts matching a search, or all of them when nothing was typed.
+     *
+     * <p>Three fields are searched, not one, because an administrator looking for somebody has
+     * whichever of them they happen to know: the name on a note, the address on an email, or
+     * the faculty id from the workbook. Searching only the name would send them back to the
+     * spreadsheet to translate "F15" into "Anika Kulkarni" before they could find the row.
+     *
+     * <p>A plain case-insensitive substring match, deliberately. Fuzzy matching would be a
+     * pleasant surprise once and an inexplicable one every time it returned a row the
+     * administrator did not ask for, on a page whose buttons disable people's accounts.
+     */
+    public List<AppUser> matching(String search) {
+        String needle = search == null ? "" : search.trim().toLowerCase();
+        if (needle.isEmpty()) {
+            return all();
+        }
+        return all().stream().filter(account -> contains(account.displayName(), needle)
+                || contains(account.email(), needle)
+                || contains(account.facultyId(), needle)).toList();
+    }
+
+    private static boolean contains(String field, String lowercaseNeedle) {
+        return field != null && field.toLowerCase().contains(lowercaseNeedle);
+    }
+
+    /**
      * Switches an account off, or back on.
      *
      * @throws IllegalArgumentException when it is the last active administrator, since nobody
